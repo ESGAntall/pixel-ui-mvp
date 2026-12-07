@@ -1,26 +1,42 @@
 import { callGeminiText } from '@/lib/gemini';
+import { PageSpecPlan } from '@/types/agent';
+import { composeAgentSystemPrompt } from './profiles';
 
-export async function runQaTask(
-  designSpec: string,
-  qaTask: string,
-  apiKey?: string
-): Promise<string> {
+export interface QaPageTaskParams {
+  pagePlan: PageSpecPlan;
+  designSpec: string;
+  qaTask: string;
+  apiKey?: string;
+}
+
+export async function runQaPageTask(params: QaPageTaskParams): Promise<string> {
+  const { pagePlan, designSpec, qaTask, apiKey } = params;
+
   if (!apiKey) {
-    return `## 4. TRẠNG THÁI KIỂM THỬ UX (QA CHECKLIST)
-- **Loading State:** Khóa toàn bộ ô Input, đổi nút \`Đăng nhập\` sang trạng thái Disabled kèm Spinner trắng.
-- **Error State:** Viền Input lỗi đổi sang \`#EF4444\`, hiển thị thông báo đỏ bên dưới (*"Mã nhân viên hoặc mật khẩu không chính xác"*).
-- **Empty State:** Nút hành động chính giảm opacity xuống 50% cho đến khi người dùng nhập đủ trường bắt buộc.`;
+    const primaryElements =
+      pagePlan.keyElements.slice(0, 2).join(', ') || 'các thành phần chính';
+
+    return `## 4. Trạng thái kiểm thử UX (QA Checklist) — ${pagePlan.title}
+- **Loading State:** Khi gửi thao tác hoặc tải dữ liệu trên \`${pagePlan.route}\` (${pagePlan.platform}), khóa toàn bộ ô Input và nút hành động chính (hiển thị Spinner trắng trên nền \`#2563EB\` hoặc Skeleton placeholder cho ${primaryElements}).
+- **Error State & Validation:** Các trường nhập liệu sai định dạng hoặc trống bắt buộc đổi viền sang \`#EF4444\`, hiện thông báo lỗi cụ thể ngay bên dưới trường đó; nếu lỗi mạng hiển thị Banner cảnh báo kèm nút **Thử lại**.
+- **Empty State:** Khi chưa nhập đủ dữ liệu bắt buộc hoặc danh sách trên trang trống, nút hành động chính giảm opacity còn 50% (Disabled) và hiển thị thông điệp hướng dẫn người dùng bắt đầu thao tác.
+- **Edge Cases & Responsive:** Ngăn double-submit khi nhấn liên tiếp Button chính; đảm bảo thứ tự Tab bàn phím và kích thước vùng chạm tối thiểu 44x44px trên ${pagePlan.platform}.`;
   }
 
-  const systemPrompt = `Bạn là UI/UX QA Reviewer.
-Dựa trên bản đặc tả UI bên dưới, CHỈ viết thêm mục "## TRẠNG THÁI KIỂM THỬ UX (LOADING / ERROR / EMPTY)" tương ứng với đúng các input và button có trong thiết kế.
-Quy tắc bắt buộc:
-- KHÔNG lặp lại phần đặc tả giao diện đã có.
-- KHÔNG viết lời dẫn mở đầu hay kết thúc, xuất thẳng tiêu đề "## TRẠNG THÁI KIỂM THỬ UX (LOADING / ERROR / EMPTY)".`;
+  const systemPrompt = composeAgentSystemPrompt(
+    'qa',
+    `Dựa trên bản đặc tả UI của DUY NHẤT trang "${pagePlan.title}" (${pagePlan.filename}) bên dưới, CHỈ viết thêm mục:
+"## 4. Trạng thái kiểm thử UX (QA Checklist)"
+
+Yêu cầu chi tiết:
+- Bao gồm đủ 4 nhóm: Loading State, Error State & Validation, Empty State, Edge Cases / Responsive.
+- Chỉ tham chiếu đúng các ô Input, Button và luồng có trong bản đặc tả của trang "${pagePlan.title}".
+- KHÔNG lặp lại phần đặc tả giao diện đã có, KHÔNG viết lời mở đầu hay kết thúc.`
+  );
 
   return callGeminiText(
     systemPrompt,
-    `Nhiệm vụ QA: ${qaTask}\n\nBản đặc tả UI:\n${designSpec}`,
+    `Nhiệm vụ QA: ${qaTask}\nTrang kiểm thử: ${pagePlan.title} (${pagePlan.filename} | ${pagePlan.platform})\n\nBản đặc tả UI của trang:\n${designSpec}`,
     apiKey
   );
 }

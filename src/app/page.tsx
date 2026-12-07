@@ -1,7 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AgentId, AgentState, DebateTurn, PipelineEvent, SecretaryNote } from '@/types/agent';
+import {
+  AgentId,
+  AgentState,
+  DebateTurn,
+  PipelineEvent,
+  SecretaryNote,
+  SpecFile,
+} from '@/types/agent';
+import { AGENT_PROFILES } from '@/lib/agents/profiles';
 import { PixelOffice } from '@/components/PixelOffice';
 import { SpecOutput } from '@/components/SpecOutput';
 
@@ -43,6 +51,9 @@ const INITIAL_AGENTS: AgentState[] = [
 const SAMPLE_PROMPT =
   'Thiết kế giao diện web và app login cho phần mềm chấm công. Cần rõ từng màn hình có text gì, button nào, input gì và bảng màu cụ thể.';
 
+const SAMPLE_MULTI_PAGE_PROMPT =
+  'Thiết kế giao diện web thương mại điện tử gồm 4 trang: Trang chủ, Chi tiết sản phẩm, Giỏ hàng và Thanh toán. Cần rõ từng trang có màu sắc Hex, text, input, button và trạng thái UX.';
+
 type WorkspaceTab = 'office' | 'spec' | 'logs';
 type AgentFilter = 'all' | 'active' | 'idle' | 'done';
 
@@ -53,13 +64,15 @@ export default function HomePage() {
   const [debateHistory, setDebateHistory] = useState<DebateTurn[]>([]);
   const [notes, setNotes] = useState<SecretaryNote[]>([]);
   const [logs, setLogs] = useState<string[]>([]);
+  const [files, setFiles] = useState<SpecFile[]>([]);
   const [result, setResult] = useState('');
   const [secretarySummary, setSecretarySummary] = useState('');
   const [mode, setMode] = useState<'LIVE_AI' | 'MOCK_TEST' | null>(null);
   const [running, setRunning] = useState(false);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('office');
-  const [selectedAgentId, setSelectedAgentId] = useState<AgentId | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<AgentId | null>('orchestrator');
+  const [showRulesInspector, setShowRulesInspector] = useState(true);
   const [agentFilter, setAgentFilter] = useState<AgentFilter>('all');
   const [activeOnly, setActiveOnly] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -76,6 +89,7 @@ export default function HomePage() {
 
     setRunning(true);
     setElapsedSec(0);
+    setFiles([]);
     setResult('');
     setSecretarySummary('');
     setMode(null);
@@ -131,9 +145,13 @@ export default function HomePage() {
             setLogs((prev) => [...prev, event.message]);
           } else if (event.type === 'complete') {
             setActiveTurn(null);
+            setFiles(event.files || []);
             setResult(event.result);
             setSecretarySummary(event.secretarySummary);
             setMode(event.mode);
+          } else if (event.type === 'error') {
+            setActiveTurn(null);
+            setLogs((prev) => [...prev, `[ERROR] ${event.message}`]);
           }
         }
       }
@@ -194,11 +212,15 @@ export default function HomePage() {
               }`}
             >
               <span>UI SPECIFICATION</span>
-              {result && (
+              {files.length > 0 ? (
+                <span className="rounded-full bg-emerald-500 px-1.5 py-0.2 text-[10px] font-bold text-slate-950">
+                  {files.length} .MD
+                </span>
+              ) : result ? (
                 <span className="rounded-full bg-emerald-500 px-1.5 py-0.2 text-[10px] font-bold text-slate-950">
                   READY
                 </span>
-              )}
+              ) : null}
             </button>
             <button
               onClick={() => setActiveTab('logs')}
@@ -234,13 +256,23 @@ export default function HomePage() {
         <aside className="w-72 border-r border-slate-800/90 bg-[#14151B] flex flex-col shrink-0">
           <div className="px-3 py-2.5 border-b border-slate-800/80 flex items-center justify-between text-[11px] uppercase tracking-wider text-slate-400">
             <span>Task Brief</span>
-            <button
-              type="button"
-              onClick={() => setPrompt(SAMPLE_PROMPT)}
-              className="text-blue-400 hover:underline normal-case"
-            >
-              Mẫu chấm công
-            </button>
+            <div className="flex items-center gap-2 normal-case">
+              <button
+                type="button"
+                onClick={() => setPrompt(SAMPLE_PROMPT)}
+                className="text-blue-400 hover:underline"
+              >
+                Mẫu 2 page
+              </button>
+              <span className="text-slate-700">|</span>
+              <button
+                type="button"
+                onClick={() => setPrompt(SAMPLE_MULTI_PAGE_PROMPT)}
+                className="text-emerald-400 hover:underline"
+              >
+                Mẫu 4 page
+              </button>
+            </div>
           </div>
 
           <div className="p-3 border-b border-slate-800/80 space-y-2.5">
@@ -258,12 +290,14 @@ export default function HomePage() {
             >
               {running ? 'Agents đang họp & làm...' : '▶ Triệu tập họp & Giao việc'}
             </button>
-            {result && (
+            {(files.length > 0 || result) && (
               <button
                 onClick={() => setActiveTab('spec')}
                 className="w-full rounded-lg border border-emerald-500/50 bg-emerald-950/40 hover:bg-emerald-900/50 py-1.5 text-xs font-bold text-emerald-300 transition"
               >
-                📄 Xem Kết Quả UI Spec
+                {files.length > 0
+                  ? `📄 Xem ${files.length} file .md Spec`
+                  : '📄 Xem Kết Quả UI Spec'}
               </button>
             )}
           </div>
@@ -320,7 +354,12 @@ export default function HomePage() {
           )}
 
           {activeTab === 'spec' && (
-            <SpecOutput result={result} secretarySummary={secretarySummary} mode={mode} />
+            <SpecOutput
+              files={files}
+              result={result}
+              secretarySummary={secretarySummary}
+              mode={mode}
+            />
           )}
 
           {activeTab === 'logs' && (
@@ -452,7 +491,7 @@ export default function HomePage() {
             </button>
           </div>
 
-          <div className="p-2.5 space-y-2 overflow-y-auto max-h-[50%] border-b border-slate-800/90">
+          <div className="p-2.5 space-y-2 overflow-y-auto max-h-[38%] border-b border-slate-800/90">
             {filteredAgents.map((agent) => {
               const isDeb = agent.status === 'debating';
               const isAct = agent.status === 'working' || agent.status === 'reviewing';
@@ -508,6 +547,72 @@ export default function HomePage() {
               );
             })}
           </div>
+
+          {/* Agent Rules & Skills Inspector */}
+          {(() => {
+            const inspectedId: AgentId = selectedAgentId ?? 'orchestrator';
+            const profile = AGENT_PROFILES[inspectedId];
+            return (
+              <div className="border-b border-slate-800/90 bg-[#121319] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowRulesInspector((prev) => !prev)}
+                  className="w-full px-3 py-2 flex items-center justify-between text-left hover:bg-slate-800/40 transition"
+                >
+                  <span className="text-[11px] font-bold uppercase text-cyan-400 truncate">
+                    ⚙ Rule & Skill: {profile.name}
+                  </span>
+                  <span className="text-[10px] text-slate-400 shrink-0 ml-2">
+                    {profile.rules.length}R • {profile.skills.length}S{' '}
+                    {showRulesInspector ? '▾' : '▸'}
+                  </span>
+                </button>
+
+                {showRulesInspector && (
+                  <div className="px-3 pb-2.5 max-h-44 overflow-y-auto space-y-2 text-[10px]">
+                    <p className="text-slate-400 leading-snug">{profile.scopeBoundary}</p>
+
+                    <div className="space-y-1">
+                      {profile.rules.map((rule) => (
+                        <div
+                          key={rule.id}
+                          className="rounded border border-slate-800 bg-[#171922] p-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-1 font-bold">
+                            <span className="text-slate-200 truncate">
+                              {rule.id}: {rule.title}
+                            </span>
+                            <span
+                              className={`rounded px-1 py-0.2 text-[9px] shrink-0 ${
+                                rule.severity === 'must'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-rose-500/20 text-rose-300'
+                              }`}
+                            >
+                              {rule.severity === 'must' ? 'MUST' : 'MUST NOT'}
+                            </span>
+                          </div>
+                          <p className="text-slate-400 leading-snug mt-0.5">{rule.description}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {profile.skills.map((skill) => (
+                        <span
+                          key={skill.id}
+                          title={skill.description}
+                          className="rounded border border-cyan-500/30 bg-cyan-950/30 px-1.5 py-0.5 text-[9px] text-cyan-300"
+                        >
+                          ✦ {skill.name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Báo cáo từ Agent Thư ký */}
           <div className="flex-1 flex flex-col overflow-hidden p-3 bg-[#101116]">

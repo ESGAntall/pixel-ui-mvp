@@ -9,6 +9,31 @@ export type AgentStatus =
   | 'done'
   | 'error';
 
+export interface AgentRule {
+  id: string;
+  title: string;
+  description: string;
+  severity: 'must' | 'must_not';
+}
+
+export interface AgentSkill {
+  id: string;
+  name: string;
+  description: string;
+  checklist: string[];
+}
+
+export interface AgentProfile {
+  id: AgentId;
+  name: string;
+  role: string;
+  mission: string;
+  scopeBoundary: string;
+  rules: AgentRule[];
+  skills: AgentSkill[];
+  outputContract: string;
+}
+
 export interface AgentState {
   id: AgentId;
   name: string;
@@ -25,11 +50,33 @@ export interface DebateTurn {
   message: string;
 }
 
+export interface PageSpecPlan {
+  id: string;
+  filename: string;
+  title: string;
+  platform: string;
+  route: string;
+  purpose: string;
+  keyElements: string[];
+}
+
+export interface SpecFile {
+  id: string;
+  filename: string;
+  title: string;
+  platform: string;
+  route: string;
+  content: string;
+  qaStatus: 'approved' | 'revised';
+}
+
 export interface TaskBreakdown {
   isValidUiRequest: boolean;
   rejectReason?: string;
   projectSummary: string;
   platforms: string[];
+  sharedDesignSystem: string;
+  pages: PageSpecPlan[];
   designerTask: string;
   qaTask: string;
 }
@@ -38,6 +85,7 @@ export interface ReviewDecision {
   approved: boolean;
   score: number;
   feedback: string;
+  failedFileIds?: string[];
 }
 
 export interface SecretaryNote {
@@ -54,6 +102,7 @@ export type PipelineEvent =
   | { type: 'log'; message: string }
   | {
       type: 'complete';
+      files: SpecFile[];
       result: string;
       secretarySummary: string;
       mode: 'LIVE_AI' | 'MOCK_TEST';

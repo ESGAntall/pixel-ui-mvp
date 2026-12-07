@@ -1,80 +1,187 @@
 import { callGeminiText } from '@/lib/gemini';
+import { PageSpecPlan } from '@/types/agent';
+import { composeAgentSystemPrompt } from './profiles';
 
-function buildMockSpec(prompt: string, isRevision: boolean): string {
-  const revisionBlock = isRevision
-    ? `\n  - \`Icon Button (Bổ sung theo yêu cầu Điều phối):\` Vuông 48x48px, viền \`#2563EB\`, icon **FaceID / Vân tay** cạnh nút Đăng nhập.`
+export interface DesignerPageTaskParams {
+  originalPrompt: string;
+  pagePlan: PageSpecPlan;
+  allPages: PageSpecPlan[];
+  sharedDesignSystem: string;
+  designerTask: string;
+  consensusBrief: string;
+  revisionFeedback?: string;
+  previousDraft?: string;
+  apiKey?: string;
+}
+
+function buildMockPageSpec(
+  pagePlan: PageSpecPlan,
+  allPages: PageSpecPlan[],
+  originalPrompt: string,
+  isRevision: boolean
+): string {
+  const isMobile = /mobile|ios|android|app/i.test(pagePlan.platform);
+  const siblings = allPages.filter((p) => p.id !== pagePlan.id);
+
+  const navLines =
+    siblings.length > 0
+      ? siblings
+          .map((s) => `  - Liên kết tới **${s.title}** (\`${s.route}\` → file \`${s.filename}\`)`)
+          .join('\n')
+      : '  - Không có trang phụ khác (luồng đơn trang độc lập).';
+
+  const elementLines = pagePlan.keyElements
+    .map((el, i) => `  - \`Thành phần ${i + 1}:\` **${el}**`)
+    .join('\n');
+
+  const revisionTokenLine = isRevision
+    ? `\n- **Primary Hover:** \`#1D4ED8\` (Đã bổ sung theo nghiệm thu)`
     : '';
 
-  const hoverToken = isRevision ? `\n- **Primary Hover:** \`#1D4ED8\` (Đã bổ sung)` : '';
+  const revisionActionLine = isRevision
+    ? `\n  - \`Quick Action / Secondary Button (Bổ sung nghiệm thu):\` Cao ${isMobile ? '48px' : '42px'}, viền \`#2563EB\`, chữ \`#2563EB\` — ${
+        isMobile ? '**Đăng nhập nhanh (FaceID / Vân tay)**' : '**Quay lại / Thao tác nhanh**'
+      }`
+    : '';
 
-  return `# ĐẶC TẢ GIAO DIỆN (UI SPECIFICATION)
-**Yêu cầu gốc:** "${prompt}"
+  const isAuthPage = /login|register|forgot|đăng nhập|đăng ký|mật khẩu/i.test(
+    `${pagePlan.id} ${pagePlan.title}`
+  );
 
-## 1. HỆ THỐNG MÀU SẮC (COLOR TOKENS)
-- **Primary Brand:** \`#2563EB\` (Xanh dương đậm - Nút hành động chính)${hoverToken}
-- **Background Web:** \`#F8FAFC\` | **Card:** \`#FFFFFF\`
-- **Background App:** \`#FFFFFF\`
+  const inputSection = isAuthPage
+    ? `  - \`Input 1:\` Label **"Email / Mã tài khoản"** | Type: \`text\` | Placeholder: \`vd: user@company.vn\`
+  - \`Input 2:\` Label **"Mật khẩu"** | Type: \`password\` | Placeholder: \`••••••••\` (Kèm nút icon ẩn/hiện mật khẩu)`
+    : `  - \`Input 1:\` Label **"Tìm kiếm / Từ khóa chính"** | Type: \`search\` | Placeholder: \`Nhập nội dung tìm kiếm trên ${pagePlan.title}...\`
+  - \`Input 2:\` Label **"Trường nhập liệu / Bộ lọc dữ liệu"** | Type: \`text / select\` | Placeholder: \`Chọn hoặc nhập giá trị tương ứng\``;
+
+  return `# ${pagePlan.title}
+
+- **File:** \`${pagePlan.filename}\`
+- **Platform:** ${pagePlan.platform}
+- **Route:** \`${pagePlan.route}\`
+- **Mục tiêu:** ${pagePlan.purpose}
+- **Ngữ cảnh dự án:** "${originalPrompt}"
+
+## 1. Hệ thống màu sắc (Color Tokens)
+- **Primary Brand:** \`#2563EB\` (Nút hành động chính)${revisionTokenLine}
+- **Background:** \`${isMobile ? '#FFFFFF' : '#F8FAFC'}\` | **Card / Surface:** \`#FFFFFF\`
 - **Text Primary:** \`#0F172A\` | **Text Secondary:** \`#64748B\`
 - **Input Border:** \`#CBD5E1\` | **Error:** \`#EF4444\` | **Success:** \`#10B981\`
 
-## 2. MÀN HÌNH WEB PORTAL (DESKTOP)
-- **Text hiển thị:**
-  - Heading (24px Bold): \`Đăng nhập Hệ thống Chấm công\`
-  - Subtitle (14px): \`Quản lý ca làm việc, bảng công và đơn từ tập trung\`
-  - Link (13px, màu \`#2563EB\`): \`Quên mật khẩu?\`
-- **Ô Input:**
-  - \`Input 1:\` Label **"Email công ty hoặc Mã nhân viên"** | Placeholder: \`vd: nv0123@company.vn\`
-  - \`Input 2:\` Label **"Mật khẩu"** | Placeholder: \`••••••••\` (Có nút ẩn/hiện mật khẩu)
-- **Button:**
-  - \`Primary Button (Nền #2563EB, chữ #FFFFFF, cao 44px):\` **"Đăng nhập vào hệ thống"**
-  - \`Secondary Button (Nền #FFFFFF, viền #CBD5E1):\` **"Đăng nhập với Microsoft / Google"**
+## 2. Bố cục & Phân cấp (Layout & Hierarchy)
+- **Khung hiển thị (${pagePlan.platform}):** ${
+    isMobile
+      ? 'Bố cục 1 cột dọc (padding 16px, khoảng cách khối 12px), ưu tiên vùng chạm ngón cái ở 1/3 dưới màn hình.'
+      : 'Bố cục Desktop 2 cột / Grid 12 cột cân đối (max-width 1200px, khoảng cách khối 24px), ưu tiên vùng thông tin chính ở trung tâm.'
+  }
+- **Các khối chức năng chính trên trang:**
+${elementLines}
 
-## 3. MÀN HÌNH MOBILE APP (iOS / ANDROID)
+## 3. Thành phần giao diện (Text / Input / Button / Navigation)
 - **Text hiển thị:**
-  - Heading (20px Bold): \`Xin chào, bắt đầu ngày làm việc!\`
-  - Badge trạng thái (Nền \`#ECFDF5\`, chữ \`#10B981\`): \`● Đã kết nối Wi-Fi Văn phòng\`
+  - Heading (${isMobile ? '20px Bold' : '24px Bold'}, màu \`#0F172A\`): \`${pagePlan.title}\`
+  - Subtitle (14px Regular, màu \`#64748B\`): \`${pagePlan.purpose}\`
+  - Badge / Nhãn trạng thái (Nền \`#ECFDF5\`, chữ \`#10B981\`): \`● Sẵn sàng thao tác\`
 - **Ô Input:**
-  - \`Input 1:\` Placeholder **"Số điện thoại hoặc Mã NV"**
-  - \`Input 2:\` Placeholder **"Mật khẩu"**
+${inputSection}
 - **Button:**
-  - \`Primary Button (Nền #2563EB, chữ #FFFFFF, cao 48px):\` **"Đăng nhập"**${revisionBlock}
-  - \`Ghost Button:\` **"Đổi mã công ty (Workspace ID)"**`;
+  - \`Primary Button (Nền #2563EB, chữ #FFFFFF, cao ${isMobile ? '48px' : '44px'}):\` **"Xác nhận / Thực hiện chính"**${revisionActionLine}
+  - \`Secondary Button (Nền #FFFFFF, viền #CBD5E1, chữ #0F172A):\` **"Hủy / Làm mới"**
+- **Navigation (Điều hướng sang trang khác):**
+${navLines}`;
 }
 
-export async function runDesignerTask(
-  originalPrompt: string,
-  designerTask: string,
-  revisionFeedback?: string,
-  previousDraft?: string,
-  apiKey?: string
+export async function runDesignerPageTask(
+  params: DesignerPageTaskParams
 ): Promise<string> {
+  const {
+    originalPrompt,
+    pagePlan,
+    allPages,
+    sharedDesignSystem,
+    designerTask,
+    consensusBrief,
+    revisionFeedback,
+    previousDraft,
+    apiKey,
+  } = params;
+
   if (!apiKey) {
-    return buildMockSpec(originalPrompt, Boolean(revisionFeedback));
+    return buildMockPageSpec(
+      pagePlan,
+      allPages,
+      originalPrompt,
+      Boolean(revisionFeedback)
+    );
   }
 
-  const systemPrompt = `Bạn là Senior UI/UX Designer.
-Hãy xuất bản đặc tả giao diện chi tiết bằng tiếng Việt (Markdown).
-Quy tắc bắt buộc:
-- Đi thẳng vào nội dung chính, KHÔNG viết lời mở đầu hay kết thúc.
-- Liệt kê rõ từng nền tảng (Web / App):
-  1. Bảng màu kèm mã Hex cụ thể (nền, chữ, nút chính, nút hover, viền, báo lỗi).
-  2. Chi tiết từng màn hình:
-     - Các đoạn Text hiển thị (Heading, Subtitle, Label, Link).
-     - Các ô Input (Tên trường, Placeholder, kiểu dữ liệu).
-     - Các Button (Nhãn nút, màu nền, màu chữ, vị trí/kích thước).
-- Không viết code HTML/React.`;
+  const siblings = allPages.filter((p) => p.id !== pagePlan.id);
+  const siblingSummary =
+    siblings.length > 0
+      ? siblings
+          .map((s) => `- ${s.title} | Route: ${s.route} | File riêng: ${s.filename}`)
+          .join('\n')
+      : '- Không có trang anh em (dự án chỉ có 1 trang này).';
+
+  const systemPrompt = composeAgentSystemPrompt(
+    'designer',
+    `Bạn đang viết file Markdown ĐỘC LẬP cho DUY NHẤT 1 trang: "${pagePlan.title}" (File: ${pagePlan.filename}, Platform: ${pagePlan.platform}, Route: ${pagePlan.route}).
+
+CẤU TRÚC MARKDOWN BẮT BUỘC ([DES-R1]):
+# ${pagePlan.title}
+
+- **File:** \`${pagePlan.filename}\`
+- **Platform:** ${pagePlan.platform}
+- **Route:** \`${pagePlan.route}\`
+- **Mục tiêu:** ${pagePlan.purpose}
+
+## 1. Hệ thống màu sắc (Color Tokens)
+(Liệt kê mã Hex 6 ký tự đầy đủ: Primary, Primary Hover, Background, Surface, Text Primary, Text Secondary, Border, Error, Success)
+
+## 2. Bố cục & Phân cấp (Layout & Hierarchy)
+(Mô tả bố cục responsive và các vùng chức năng của RIÊNG trang này)
+
+## 3. Thành phần giao diện (Text / Input / Button / Navigation)
+(Liệt kê chi tiết Text hiển thị, từng ô Input với label/type/placeholder, từng Button với nhãn/màu nền/hover/kích thước, và liên kết Navigation sang route khác nếu có)
+
+LƯU Ý PHẠM VI ([DES-R2], [DES-R3]):
+- TUYỆT ĐỐI KHÔNG viết đặc tả của các trang anh em vào file này.
+- KHÔNG xuất mục QA Checklist (QA Reviewer sẽ bổ sung ở bước sau).
+- KHÔNG viết code HTML/CSS/React hay lời mở đầu/kết thúc.`
+  );
+
+  const baseContext = `Yêu cầu gốc: ${originalPrompt}
+Hướng dẫn điều phối: ${designerTask}
+
+[TRANG MỤC TIÊU DUY NHẤT CẦN VIẾT SPEC]:
+- ID: ${pagePlan.id}
+- File: ${pagePlan.filename}
+- Title: ${pagePlan.title}
+- Platform: ${pagePlan.platform}
+- Route: ${pagePlan.route}
+- Purpose: ${pagePlan.purpose}
+- Thành phần cốt lõi: ${pagePlan.keyElements.join(', ')}
+
+[CÁC TRANG ANH EM — CHỈ DÙNG ĐỂ THAM CHIẾU NAVIGATION, TUYỆT ĐỐI KHÔNG VIẾT SPEC VÀO FILE NÀY]:
+${siblingSummary}
+
+[SHARED DESIGN SYSTEM]:
+${sharedDesignSystem}
+
+[KẾT LUẬN THỐNG NHẤT SAU CUỘC HỌP TEAM]:
+${consensusBrief}`;
 
   const userContent = revisionFeedback
-    ? `Nhiệm vụ được giao: ${designerTask}
+    ? `${baseContext}
 
-[BẢN NHÁP TRƯỚC ĐÓ]:
-${previousDraft}
+[BẢN NHÁP TRƯỚC ĐÓ CỦA FILE ${pagePlan.filename}]:
+${previousDraft || '(Chưa có)'}
 
 [YÊU CẦU CHỈNH SỬA TỪ TRƯỞNG NHÓM ĐIỀU PHỐI]:
 ${revisionFeedback}
 
-Hãy cập nhật lại toàn bộ bản đặc tả để khắc phục triệt để các điểm trên.`
-    : `Yêu cầu gốc: ${originalPrompt}\n\nNhiệm vụ được giao: ${designerTask}`;
+Hãy cập nhật lại toàn bộ đặc tả của RIÊNG file ${pagePlan.filename} để khắc phục triệt để các điểm trên.`
+    : baseContext;
 
   return callGeminiText(systemPrompt, userContent, apiKey);
 }

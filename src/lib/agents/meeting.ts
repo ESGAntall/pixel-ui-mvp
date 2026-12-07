@@ -1,5 +1,6 @@
 import { callGeminiJson } from '@/lib/gemini';
 import { DebateTurn, EmitFn, TaskBreakdown } from '@/types/agent';
+import { AGENT_PROFILES } from './profiles';
 import { SecretaryAgent } from './secretary';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -44,7 +45,7 @@ export async function runTeamDebateMeeting(
 
   secretary.report(
     'Triệu tập họp tranh luận 2.5D',
-    'Toàn bộ 4 Agent đang tập trung tại Phòng họp để phản biện phương án thiết kế.',
+    `Toàn bộ 4 Agent đang tập trung tại Phòng họp để chốt cấu trúc ${plan.pages.length} file .md độc lập.`,
     'info',
     'Đang ổn định chỗ ngồi...'
   );
@@ -52,50 +53,57 @@ export async function runTeamDebateMeeting(
   // Chờ nhân vật đi bộ từ các phòng vào ngồi quanh bàn họp
   await sleep(1600);
 
+  const pageCount = plan.pages.length;
+  const pageListText = plan.pages
+    .map((p) => `${p.filename} (${p.title} - ${p.platform})`)
+    .join(', ');
+
   const fallbackScript: DebateScriptResponse = {
     turns: [
       {
         speakerId: 'orchestrator',
         targetId: 'designer',
         stance: 'propose',
-        message: `Tôi đề xuất làm layout tối giản 1 cột cho ${plan.platforms.join(' & ')} để tiết kiệm thời gian triển khai.`,
+        message: `Chốt tách ${pageCount} trang thành ${pageCount} file .md riêng (${plan.pages.map((p) => p.filename).join(', ')}), dùng layout tối giản cho nhanh!`,
       },
       {
         speakerId: 'designer',
         targetId: 'orchestrator',
         stance: 'object',
         message:
-          'Phản đối! Nếu dùng 1 cột trên Web sẽ rất trống trải và thiếu điểm nhấn thương hiệu. Cần chia 2 cột trên Desktop và giữ 1 cột tối ưu ngón cái trên Mobile!',
+          'Phản đối làm quá sơ sài! Dù tách riêng từng file .md, toàn bộ các trang phải dùng chung bảng màu Hex, phân cấp thị giác rõ và điều hướng khớp route!',
       },
       {
         speakerId: 'qa',
         targetId: 'designer',
         stance: 'counter',
         message:
-          'Khoan đã! Cả hai đều quên trạng thái lỗi mạng, validate sai định dạng và nút thao tác nhanh. Nếu không chốt rõ từ đầu sẽ vỡ UX khi dùng thật!',
+          'Khoan đã! Nếu tách nhiều trang mà quên validate input, lỗi mạng và Empty State riêng cho từng file .md thì người dùng sẽ kẹt luồng khi chuyển trang!',
       },
       {
         speakerId: 'orchestrator',
         targetId: 'secretary',
         stance: 'conclude',
-        message:
-          'Chốt phương án kết hợp: Desktop 2 cột có độ tương phản cao, Mobile ưu tiên thao tác nhanh + đầy đủ trạng thái Loading/Error/Empty. Bắt đầu triển khai!',
+        message: `Chốt phương án: Xuất đúng ${pageCount} file .md độc lập, giữ chung Color Tokens và mỗi file có QA Loading/Error/Empty riêng. Bắt đầu triển khai!`,
       },
     ],
-    consensusBrief:
-      'Thống nhất sau tranh luận: Tách biệt bố cục tối ưu cho từng thiết bị (Desktop đa cột cân đối, Mobile tối ưu thao tác một tay), bảng màu tương phản cao, bắt buộc có đủ trạng thái Loading/Error/Empty.',
+    consensusBrief: `Thống nhất sau tranh luận: Tách thành đúng ${pageCount} file .md riêng biệt (${pageListText}); đồng bộ hệ thống màu (${plan.sharedDesignSystem}); mỗi file giữ đúng phạm vi 1 trang kèm điều hướng route sang các trang liên quan và đủ trạng thái Loading/Error/Empty.`,
   };
 
   let script = fallbackScript;
 
   if (apiKey) {
-    const systemPrompt = `Bạn là bộ điều phối cuộc họp tranh luận sản phẩm giữa 4 AI Agent trong studio thiết kế UI/UX:
-- "orchestrator": Trưởng nhóm Điều phối (thực dụng, ưu tiên tốc độ và cấu trúc rõ ràng).
-- "designer": Chuyên gia UI/UX (bảo vệ thẩm mỹ, phân cấp thị giác, màu sắc, trải nghiệm người dùng, hay phản biện lại Điều phối).
-- "qa": Chuyên gia QA/UX (khó tính, soi lỗi biên, trường hợp nhập sai, responsiveness, hay bắt bẻ cả hai người kia).
-- "secretary": Thư ký (tổng hợp ý kiến).
+    const roleSummary = (['orchestrator', 'designer', 'qa', 'secretary'] as const)
+      .map((id) => {
+        const p = AGENT_PROFILES[id];
+        return `- "${id}" (${p.name}): ${p.mission}`;
+      })
+      .join('\n');
 
-Hãy tạo một cuộc tranh luận kịch tính, thực tế, đi thẳng vào bài toán của khách hàng gồm đúng 4 lượt thoại ngắn gọn (mỗi câu tối đa 32 từ, tiếng Việt tự nhiên, có tính tranh luận "Phản đối!", "Khoan đã!", "Chốt phương án!").
+    const systemPrompt = `Bạn là bộ điều phối cuộc họp tranh luận sản phẩm giữa 4 AI Agent trong studio thiết kế UI/UX:
+${roleSummary}
+
+Hãy tạo một cuộc tranh luận kịch tính, thực tế, đi thẳng vào bài toán phân rã ${pageCount} trang (${pageListText}) của khách hàng gồm đúng 4 lượt thoại ngắn gọn (mỗi câu tối đa 32 từ, tiếng Việt tự nhiên, có tính tranh luận "Phản đối!", "Khoan đã!", "Chốt phương án!").
 
 Trả về JSON theo đúng schema:
 {
@@ -105,12 +113,12 @@ Trả về JSON theo đúng schema:
     { "speakerId": "qa", "targetId": "designer", "stance": "counter", "message": "..." },
     { "speakerId": "orchestrator", "targetId": "secretary", "stance": "conclude", "message": "..." }
   ],
-  "consensusBrief": "Tóm tắt 2-3 câu kết luận cuối cùng sau cuộc tranh luận để làm kim chỉ nam cho UI/UX Designer và QA."
+  "consensusBrief": "Tóm tắt 2-3 câu kết luận cuối cùng sau cuộc tranh luận (nhấn mạnh quy chuẩn chung cho cả ${pageCount} file .md) để làm kim chỉ nam cho UI/UX Designer và QA."
 }`;
 
     script = await callGeminiJson<DebateScriptResponse>(
       systemPrompt,
-      `Yêu cầu khách hàng: ${originalPrompt}\nNền tảng: ${plan.platforms.join(', ')}`,
+      `Yêu cầu khách hàng: ${originalPrompt}\nNền tảng: ${plan.platforms.join(', ')}\nDanh sách trang (${pageCount}): ${pageListText}\nDesign System chung: ${plan.sharedDesignSystem}`,
       apiKey,
       fallbackScript
     );
