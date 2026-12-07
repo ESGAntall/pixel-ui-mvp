@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   AgentId,
   AgentState,
@@ -236,6 +237,12 @@ export default function HomePage() {
         </div>
 
         <div className="flex items-center gap-3">
+          <Link
+            href="/slides"
+            className="rounded border border-blue-500/40 bg-blue-950/30 hover:bg-blue-900/50 px-2.5 py-1 text-[11px] font-bold text-blue-300 transition"
+          >
+            Slides ↗
+          </Link>
           <div className="hidden sm:flex items-center gap-2 rounded border border-slate-800 bg-[#0E0F13] px-2.5 py-1 text-[11px] text-slate-400">
             <span>Thời gian:</span>
             <span className="text-slate-200 font-bold">{elapsedSec}s</span>
